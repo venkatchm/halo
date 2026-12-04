@@ -243,6 +243,21 @@ def gen_general(plain: int = 600, constrained: int = 700) -> None:
     volume.commit()
 
 
+@app.function(image=cpu_image, volumes=VOL, secrets=SECRETS, timeout=TIMEOUT, cpu=4, memory=8192)
+def upload_model(src: str = "/mnt/halo/checkpoints/sft-v2-merged", repo: str = "venkatchm/qwen3-4b-toolcall-sft-v2") -> None:
+    """Copy a merged checkpoint from the volume to a PRIVATE HF model repo (refuses if the repo is public)."""
+    import os
+    from huggingface_hub import HfApi
+    api = HfApi(token=os.environ["HF_TOKEN"])
+    api.create_repo(repo, repo_type="model", private=True, exist_ok=True)
+    if not api.model_info(repo).private:
+        raise SystemExit(f"{repo} is not private: refusing to upload")
+    api.upload_folder(folder_path=src, repo_id=repo, repo_type="model", ignore_patterns=["original_adapter_config/*"],
+                      commit_message="SFT v2 merged (private, competition WIP)")
+    info = api.model_info(repo, files_metadata=True)
+    print("private:", info.private, [(s.rfilename, s.size) for s in info.siblings])
+
+
 @app.function(image=halo_image, gpu="H100:2", volumes=VOL, secrets=SECRETS, timeout=TIMEOUT)
 def train_grpo(config: str = "projects/toolrl/configs/grpo-qwen3-4b-toolcall-smoke.yaml",
                model_path: str = "/mnt/halo/checkpoints/sft-qwen3-4b-toolcall-merged") -> None:
