@@ -25,6 +25,7 @@ import random
 import statistics
 import sys
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -61,6 +62,22 @@ def load_category(bfcl_dir: Path, cat: str) -> list[dict]:
     return rows
 
 
+def load_jsonl_rows(path: Path, limit_per_source: int | None = None) -> list[dict]:
+    """Rows in the GRPO / heldout format ({"id","source","prompt","tools":"<json>","answer"}); category = source."""
+    rows, seen = [], {}
+    for line in path.read_text().splitlines():
+        if not line.strip():
+            continue
+        r = json.loads(line)
+        src = r.get("source", "jsonl")
+        if limit_per_source and seen.get(src, 0) >= limit_per_source:
+            continue
+        seen[src] = seen.get(src, 0) + 1
+        tools = json.loads(r["tools"]) if isinstance(r["tools"], str) else r["tools"]
+        rows.append({"id": r["id"], "category": src, "messages": r["prompt"], "tools": tools, "answer": r["answer"]})
+    return rows
+
+
 def gold_completion(answer: str) -> str:
     """First acceptable value of every non-optional argument, rendered as Qwen/Hermes tool calls."""
     g = json.loads(answer)
@@ -82,8 +99,11 @@ def query_endpoint(endpoint: str, model: str, row: dict, temperature: float, see
     req = urllib.request.Request(endpoint.rstrip("/") + "/chat/completions", data=json.dumps(body).encode(),
                                  headers={"Content-Type": "application/json",
                                           **({"Authorization": f"Bearer {api_key}"} if api_key else {})})
-    with urllib.request.urlopen(req, timeout=300) as r:
-        msg = json.loads(r.read())["choices"][0]["message"]
+    try:
+        with urllib.request.urlopen(req, timeout=300) as r:
+            msg = json.loads(r.read())["choices"][0]["message"]
+    except urllib.error.HTTPError as e:  # surface the server's reason (e.g. vLLM tool-choice flags)
+        raise SystemExit(f"HTTP {e.code} from {endpoint}: {e.read().decode(errors='replace')[:2000]}") from e
     text = msg.get("content") or ""
     for tc in msg.get("tool_calls") or []:  # server parsed the calls: turn them back into text
         fn = tc["function"]
@@ -113,6 +133,7 @@ def main(argv=None) -> dict:
     ap.add_argument("--api-key-env", default="OPENAI_API_KEY")
     ap.add_argument("--predictions")
     ap.add_argument("--selftest", action="store_true")
+    ap.add_argument("--jsonl", default=None, help="score a GRPO-format jsonl (e.g. heldout_fresh) instead of BFCL")
     ap.add_argument("--limit", type=int, default=None, help="per category (smoke)")
     ap.add_argument("--seeds", default="0", help="comma list; judges rerun with 3 seeds")
     ap.add_argument("--temperature", type=float, default=0.0)
@@ -121,9 +142,12 @@ def main(argv=None) -> dict:
 
     import os
     rows = []
-    for cat in a.categories.split(","):
-        cat_rows = load_category(Path(a.bfcl_dir), cat)
-        rows.extend(cat_rows[: a.limit] if a.limit else cat_rows)
+    if a.jsonl:
+        rows = load_jsonl_rows(Path(a.jsonl), a.limit)
+    else:
+        for cat in a.categories.split(","):
+            cat_rows = load_category(Path(a.bfcl_dir), cat)
+            rows.extend(cat_rows[: a.limit] if a.limit else cat_rows)
 
     preds = {}
     if a.predictions:
