@@ -45,6 +45,7 @@ def _with_project(img: modal.Image) -> modal.Image:
     return (img.add_local_dir(HERE / "toolrl", "/workspace/projects/toolrl/toolrl")
                .add_local_dir(HERE / "configs", "/workspace/projects/toolrl/configs")
                .add_local_dir(HERE / "eval", "/workspace/projects/toolrl/eval")
+               .add_local_file(HERE / "scripts" / "make_general.py", "/workspace/projects/toolrl/scripts/make_general.py")
                .add_local_file(HERE / "scripts" / "online_toolcall.py",
                                "/workspace/scripts/training/grpo/online_toolcall.py"))
 
@@ -128,9 +129,13 @@ def probe() -> None:
 
 
 @app.function(image=halo_image, gpu="H100", volumes=VOL, secrets=SECRETS, timeout=SFT_TIMEOUT)
-def train_sft(smoke: bool = False) -> None:
+def train_sft(smoke: bool = False, version: str = "", config_suffix: str = "") -> None:
+    """version/config_suffix e.g. `--version v2 --config-suffix -v2` -> new output paths, v1 is never overwritten."""
     _dirs()
-    if smoke:
+    if version:
+        cfg = f"projects/toolrl/configs/sft-qwen3-4b-toolcall-lora{config_suffix}.yaml"
+        out, merged = f"/mnt/halo/checkpoints/sft-{version}-lora", f"/mnt/halo/checkpoints/sft-{version}-merged"
+    elif smoke:
         cfg, out, merged = ("projects/toolrl/configs/sft-qwen3-4b-toolcall-lora-smoke.yaml",
                             "/mnt/halo/checkpoints/sft-smoke-lora", "/mnt/halo/checkpoints/sft-smoke-merged")
     else:
@@ -138,7 +143,7 @@ def train_sft(smoke: bool = False) -> None:
                             "/mnt/halo/checkpoints/sft-qwen3-4b-toolcall-lora",
                             "/mnt/halo/checkpoints/sft-qwen3-4b-toolcall-merged")
     _sh("nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv")
-    _sh(f"halo launch sft {cfg} -- --output_dir={out} --report_to=none 2>&1 | tee /mnt/halo/logs/sft{'-smoke' if smoke else ''}.log;"
+    _sh(f"halo launch sft {cfg} -- --output_dir={out} --report_to=none 2>&1 | tee /mnt/halo/logs/sft{'-smoke' if smoke else ''}{'-' + version if version else ''}.log;"
         " exit ${PIPESTATUS[0]}")
     volume.commit()
     adapter = sorted(Path(out).glob("checkpoint-*"), key=lambda p: int(p.name.split("-")[-1]))
@@ -184,7 +189,7 @@ def eval_general(model_path: str = "Qwen/Qwen3-4B-Instruct-2507", tag: str = "ba
     _sh(f"mkdir -p {out}")
     local = model_path if model_path.startswith("/") else ""
     _sh(f"(vllm serve {model_path} --served-model-name {model_path} policy --port 1053 --dtype auto --max-model-len 32768 "
-        "--gpu-memory-utilization 0.9 > /tmp/vllm.log 2>&1 &) && "
+        "--gpu-memory-utilization 0.9 --enable-auto-tool-choice --tool-call-parser hermes > /tmp/vllm.log 2>&1 &) && "
         "for i in $(seq 1 150); do curl -sf localhost:1053/health >/dev/null && echo READY && break; sleep 5; done; "
         "curl -sf localhost:1053/health >/dev/null || (tail -50 /tmp/vllm.log; exit 1)")
     # ---- BFCL (official package) ----
@@ -205,8 +210,11 @@ def eval_general(model_path: str = "Qwen/Qwen3-4B-Instruct-2507", tag: str = "ba
         f"--output_path {out}/ifeval 2>&1 | tail -25", check=False)
     _sh(base + f"--tasks gsm8k --num_fewshot 5 --fewshot_as_multiturn --limit {gsm8k_n} --gen_kwargs temperature=0,max_gen_toks=512 "
         f"--output_path {out}/gsm8k 2>&1 | tail -25", check=False)
-    _sh(base + f"--tasks mmlu_generative --num_fewshot 0 --limit {mmlu_per_subject} --gen_kwargs temperature=0,max_gen_toks=16 "
-        f"--output_path {out}/mmlu 2>&1 | tail -25", check=False)
+    # lm-eval's mmlu_generative scores ~0 with chat templates; use our own zero-shot subset + the held-out tool-call set
+    _sh(f"/opt/lmeval/bin/python projects/toolrl/eval/mmlu_quick.py --model policy --per-subject {mmlu_per_subject} "
+        f"--out {out}/mmlu_quick.json", check=False)
+    _sh(f"python3 projects/toolrl/eval/bfcl_eval.py --jsonl /mnt/halo/data/heldout_fresh.jsonl --limit 300 "
+        f"--endpoint http://localhost:1053/v1 --model policy --seeds 0 --temperature 0.0 --out {out}/heldout.json", check=False)
     volume.commit()
 
 
@@ -220,6 +228,18 @@ def eval_mmlu(model_path: str = "Qwen/Qwen3-4B-Instruct-2507", tag: str = "base"
         "curl -sf localhost:1053/health >/dev/null || (tail -50 /tmp/vllm.log; exit 1)")
     _sh(f"/opt/lmeval/bin/python projects/toolrl/eval/mmlu_quick.py --model policy --per-subject {per_subject} "
         f"--out /mnt/halo/evals/mmlu-quick-{tag}.json")
+    volume.commit()
+
+
+@app.function(image=eval_image, gpu="H100", volumes=VOL, secrets=SECRETS, timeout=30 * 60)
+def gen_general(plain: int = 600, constrained: int = 700) -> None:
+    """Self-distilled general-instruction slice (scripts/make_general.py) from the BASE model -> /mnt/halo/data/general.jsonl."""
+    _dirs()
+    _sh("(vllm serve Qwen/Qwen3-4B-Instruct-2507 --served-model-name policy --port 1053 --dtype auto --max-model-len 8192 "
+        "--gpu-memory-utilization 0.9 > /tmp/vllm.log 2>&1 &) && "
+        "for i in $(seq 1 150); do curl -sf localhost:1053/health >/dev/null && echo READY && break; sleep 5; done; "
+        "curl -sf localhost:1053/health >/dev/null || (tail -50 /tmp/vllm.log; exit 1)")
+    _sh(f"/opt/lmeval/bin/python projects/toolrl/scripts/make_general.py --plain {plain} --constrained {constrained} --out /mnt/halo/data/general.jsonl")
     volume.commit()
 
 
