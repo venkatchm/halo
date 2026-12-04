@@ -1,0 +1,69 @@
+# Stage 1 SFT: Qwen3-4B-Instruct-2507 LoRA warm-start on tool-call conversations (toolrl.build output).
+# Adapted from examples/sft/qwen3/qwen3-4b-ultrachat-lora.yaml (Halo 1.3.0 competition branch); only the
+# dataset/tools fields, length, epochs, LR schedule and output changed. Every key below exists on the base commit.
+# Launch (inside the Halo image, from the private-fork root):
+#   halo launch sft projects/toolrl/configs/sft-qwen3-4b-toolcall-lora.yaml -- --report_to=none
+#   whitehalo launch sft projects/toolrl/configs/sft-qwen3-4b-toolcall-lora.yaml -n 1 -- --report_to=none
+# Peak memory of the parent recipe is 25.4 GiB at batch 4 / 4k packed: one H100 80GB is plenty.
+# Participant guide (Post-training): judges also run a short general suite (instruction following,
+# knowledge, math, tool use). A large drop vs the base model can disqualify. Stay on LoRA, and if
+# general scores fall after this run, mix a small UltraChat (or similar) slice into the dataset and retry.
+
+# --- Model ---
+model_name_or_path: Qwen/Qwen3-4B-Instruct-2507
+
+# --- Dataset ---
+# HF dataset with train.jsonl + test.jsonl (= data/processed/sft_train.jsonl, sft_val.jsonl), pushed by
+# `make push-data` once the user approves. Rows: {"prompt": [OpenAI messages w/ tool_calls], "tools": "<json>"}.
+# Local alternative for a smoke run: dataset: /mnt/halo/data/sft_train.jsonl  plus  test_size: 0.01
+dataset:
+- venkatchm/halo-toolcall-sft
+conversation_field: prompt
+tools_field: tools                     # per-row tool schemas -> apply_chat_template(tools=...)
+assistant_message_template: "<|im_start|>assistant\n"   # loss on assistant turns only (tool results render as user turns)
+
+# --- LoRA ---
+use_peft: true
+lora_r: 64
+lora_alpha: 128
+lora_target_modules:
+- q_proj
+- k_proj
+- v_proj
+- o_proj
+- gate_proj
+- up_proj
+- down_proj
+
+# --- Training ---
+per_device_train_batch_size: 4
+per_device_eval_batch_size: 4
+num_train_epochs: 2.0
+gradient_accumulation_steps: 4
+gradient_checkpointing_kwargs:
+  use_reentrant: false
+learning_rate: 1.0e-04
+lr_scheduler_type: cosine
+warmup_steps: 32
+seed: 42
+
+# --- Sequence Length & Packing ---
+max_length: 4096                       # p99 of rendered rows ~2.1k tokens (scripts/check_render.py)
+packing: true
+
+# --- Output ---
+output_dir: checkpoints/sft-qwen3-4b-toolcall-lora
+eval_strategy: steps
+eval_steps: 200
+save_strategy: steps
+save_steps: 200
+save_total_limit: 3
+save_only_model: true
+
+# --- Logging ---
+logging_steps: 1
+logging_first_step: true
+report_to: wandb                       # override with --report_to=none for reruns
+
+# --- Data ---
+dataloader_num_workers: 4

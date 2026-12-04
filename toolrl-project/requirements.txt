@@ -1,0 +1,9 @@
+# CPU pipeline + tests (box / laptop). Training runs inside Halo's image, which brings its own deps.
+pyyaml>=6
+pytest>=8
+# optional: scripts/check_render.py (tokenizer only, no torch) and tests/test_halo_adapter.py
+transformers>=4.56
+jinja2>=3.1
+openai>=1.40
+httpx>=0.27
+# optional: official BFCL harness for the headline number (GPU box): bfcl-eval
