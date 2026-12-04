@@ -13,7 +13,7 @@ Total Modal spend for everything below: about $1.10 metered, all covered by cred
 Fixes made along the way:
 - The vLLM image has only `python3`, so a `python` symlink was added, because Modal needs `python` to detect the version.
 - vLLM rejects `tools=` with HTTP 400 unless it runs with `--enable-auto-tool-choice --tool-call-parser hermes`. The flags were added, and the eval script now prints the server's error body.
-- Halo does not save at the end of training, so `save_steps` must land on the last step. The smoke config uses 10. **Before the full run, set `max_steps` to a multiple of `save_steps` (200), or the tail of training after the last checkpoint is lost.**
+- CORRECTION (see modal-sft-2026-12-04.md): Halo/HF Trainer DOES save a final checkpoint at max_steps even when it is not a multiple of save_steps (full run saved checkpoint-274 with save_steps=100).
 
 Observations for the full run:
 - Halo warns that `packing: true` with `per_device_train_batch_size: 4` merges into one row of up to 4x max_length. That is fine, but count tokens per step accordingly.

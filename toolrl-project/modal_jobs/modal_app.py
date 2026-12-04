@@ -25,6 +25,7 @@ import modal
 
 HERE = Path(__file__).resolve().parents[1]  # toolrl-project/
 TIMEOUT = 30 * 60
+SFT_TIMEOUT = 150 * 60  # full SFT only (user-approved cap 2.5 h); everything else stays at 30 min
 DATASET_REPO = "venkatchm/halo-toolrl-data"
 app = modal.App("halo-toolrl")
 volume = modal.Volume.from_name("halo-runs", create_if_missing=True, version=2)
@@ -126,7 +127,7 @@ def probe() -> None:
     probe_vllm.remote()
 
 
-@app.function(image=halo_image, gpu="H100", volumes=VOL, secrets=SECRETS, timeout=TIMEOUT)
+@app.function(image=halo_image, gpu="H100", volumes=VOL, secrets=SECRETS, timeout=SFT_TIMEOUT)
 def train_sft(smoke: bool = False) -> None:
     _dirs()
     if smoke:

@@ -17,7 +17,7 @@ model_name_or_path: Qwen/Qwen3-4B-Instruct-2507
 # `make push-data` once the user approves. Rows: {"prompt": [OpenAI messages w/ tool_calls], "tools": "<json>"}.
 # Local alternative for a smoke run: dataset: /mnt/halo/data/sft_train.jsonl  plus  test_size: 0.01
 dataset:
-- venkatchm/halo-toolcall-sft
+- venkatchm/halo-toolrl-data:sft          # PRIVATE HF dataset (config `sft`: train.jsonl + test.jsonl); HF_TOKEN comes from the Modal secret
 conversation_field: prompt
 tools_field: tools                     # per-row tool schemas -> apply_chat_template(tools=...)
 assistant_message_template: "<|im_start|>assistant\n"   # loss on assistant turns only (tool results render as user turns)
@@ -54,16 +54,16 @@ packing: true
 # --- Output ---
 output_dir: checkpoints/sft-qwen3-4b-toolcall-lora
 eval_strategy: steps
-eval_steps: 200
+eval_steps: 100
 save_strategy: steps
-save_steps: 200
+save_steps: 100
 save_total_limit: 3
 save_only_model: true
 
 # --- Logging ---
 logging_steps: 1
 logging_first_step: true
-report_to: wandb                       # override with --report_to=none for reruns
+report_to: none                        # override with --report_to=none for reruns
 
 # --- Data ---
 dataloader_num_workers: 4
