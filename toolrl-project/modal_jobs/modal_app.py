@@ -258,6 +258,26 @@ def upload_model(src: str = "/mnt/halo/checkpoints/sft-v2-merged", repo: str = "
     print("private:", info.private, [(s.rfilename, s.size) for s in info.siblings])
 
 
+@app.function(image=eval_image, gpu="H100", volumes=VOL, secrets=SECRETS, timeout=30 * 60)
+def difficulty_filter(model_path: str = "/mnt/halo/checkpoints/sft-v2-merged", n: int = 8, tag: str = "sft-v2") -> None:
+    """Sample n completions per GRPO train prompt (temp 1.0) and score them (eval/difficulty_filter.py)."""
+    _dirs()
+    _sh(f"(vllm serve {model_path} --served-model-name policy --port 1053 --dtype auto --max-model-len 4096 "
+        "--gpu-memory-utilization 0.9 --enable-auto-tool-choice --tool-call-parser hermes > /tmp/vllm.log 2>&1 &) && "
+        "for i in $(seq 1 150); do curl -sf localhost:1053/health >/dev/null && echo READY && break; sleep 5; done; "
+        "curl -sf localhost:1053/health >/dev/null || (tail -50 /tmp/vllm.log; exit 1)")
+    _sh(f"python3 projects/toolrl/eval/difficulty_filter.py --data /mnt/halo/data/grpo_train.jsonl --n {n} "
+        f"--out /mnt/halo/data/grpo_difficulty-{tag}.jsonl")
+    volume.commit()
+
+
+@app.function(image=halo_image, volumes=VOL, secrets=SECRETS, timeout=TIMEOUT, cpu=8, memory=49152)
+def merge_adapter(adapter_dir: str, output_dir: str) -> None:
+    """Merge a LoRA adapter already on the volume (e.g. a GRPO checkpoint copied from the HF bucket) into its base."""
+    _sh(f"halo run merge-peft-adapters --adapter_dir {adapter_dir} --output_dir {output_dir}")
+    volume.commit()
+
+
 @app.function(image=halo_image, gpu="H100:2", volumes=VOL, secrets=SECRETS, timeout=TIMEOUT)
 def train_grpo(config: str = "projects/toolrl/configs/grpo-qwen3-4b-toolcall-smoke.yaml",
                model_path: str = "/mnt/halo/checkpoints/sft-qwen3-4b-toolcall-merged") -> None:
