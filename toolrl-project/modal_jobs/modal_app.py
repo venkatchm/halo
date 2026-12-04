@@ -161,6 +161,68 @@ def eval_toolcall(model_path: str = "Qwen/Qwen3-4B-Instruct-2507", limit: int = 
     volume.commit()
 
 
+# --- general-ability + official BFCL (v4 package) eval -------------------------------------------------------
+# bfcl-eval and lm-eval live in their own uv venvs inside the vLLM image so vLLM's pins are untouched.
+eval_image = _with_project(
+    modal.Image.from_registry("public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.0",
+                              setup_dockerfile_commands=["RUN ln -sf \"$(command -v python3)\" /usr/local/bin/python"])
+    .entrypoint([])
+    .run_commands("pip install uv",
+                  "uv venv --python /usr/bin/python3 /opt/bfcl && uv pip install --python /opt/bfcl/bin/python bfcl-eval soundfile",
+                  "uv venv --python /usr/bin/python3 /opt/lmeval && uv pip install --python /opt/lmeval/bin/python 'lm_eval[ifeval,api]'")
+    .env(ENV))
+BFCL_CATEGORIES = "single_turn"  # non_live + live (AST, irrelevance, relevance); multi-turn/agentic skipped
+
+
+@app.function(image=eval_image, gpu="H100", volumes=VOL, secrets=SECRETS, timeout=45 * 60)
+def eval_general(model_path: str = "Qwen/Qwen3-4B-Instruct-2507", tag: str = "base",
+                 bfcl_model: str = "Qwen/Qwen3-4B-Instruct-2507-FC", categories: str = BFCL_CATEGORIES,
+                 mmlu_per_subject: int = 10, gsm8k_n: int = 500, ifeval_n: int = 541) -> None:
+    """Serve `model_path` with vLLM, run official BFCL `generate`/`evaluate` and lm-eval (MMLU/GSM8K/IFEval)."""
+    _dirs()
+    out = f"/mnt/halo/evals/general-{tag}"
+    _sh(f"mkdir -p {out}")
+    local = model_path if model_path.startswith("/") else ""
+    _sh(f"(vllm serve {model_path} --served-model-name {model_path} policy --port 1053 --dtype auto --max-model-len 32768 "
+        "--gpu-memory-utilization 0.9 > /tmp/vllm.log 2>&1 &) && "
+        "for i in $(seq 1 150); do curl -sf localhost:1053/health >/dev/null && echo READY && break; sleep 5; done; "
+        "curl -sf localhost:1053/health >/dev/null || (tail -50 /tmp/vllm.log; exit 1)")
+    # ---- BFCL (official package) ----
+    root = f"/mnt/halo/bfcl/{tag}"
+    env = f"BFCL_PROJECT_ROOT={root} LOCAL_SERVER_ENDPOINT=localhost LOCAL_SERVER_PORT=1053"
+    lp = f"--local-model-path {local}" if local else ""
+    _sh(f"mkdir -p {root} && cd {root} && timeout 1200 env {env} /opt/bfcl/bin/bfcl generate --model {bfcl_model} "
+        f"--test-category {categories} --backend vllm --skip-server-setup {lp} --num-threads 48 --allow-overwrite "
+        f"2>&1 | tail -40", check=False)
+    _sh(f"cd {root} && env {env} /opt/bfcl/bin/bfcl evaluate --model {bfcl_model} --test-category {categories} "
+        f"2>&1 | tail -30; ls {root}/score | head; cp -r {root}/score {out}/bfcl_score 2>/dev/null; true", check=False)
+    volume.commit()
+    # ---- general ability (lm-eval, chat completions against the same server) ----
+    margs = (f"model={model_path},base_url=http://localhost:1053/v1/chat/completions,num_concurrent=64,"
+             "max_retries=3,tokenized_requests=False")
+    base = f"timeout 900 /opt/lmeval/bin/lm_eval --model local-chat-completions --model_args {margs} --apply_chat_template "
+    _sh(base + f"--tasks ifeval --limit {ifeval_n} --gen_kwargs temperature=0,max_gen_toks=1280 "
+        f"--output_path {out}/ifeval 2>&1 | tail -25", check=False)
+    _sh(base + f"--tasks gsm8k --num_fewshot 5 --fewshot_as_multiturn --limit {gsm8k_n} --gen_kwargs temperature=0,max_gen_toks=512 "
+        f"--output_path {out}/gsm8k 2>&1 | tail -25", check=False)
+    _sh(base + f"--tasks mmlu_generative --num_fewshot 0 --limit {mmlu_per_subject} --gen_kwargs temperature=0,max_gen_toks=16 "
+        f"--output_path {out}/mmlu 2>&1 | tail -25", check=False)
+    volume.commit()
+
+
+@app.function(image=eval_image, gpu="H100", volumes=VOL, secrets=SECRETS, timeout=20 * 60)
+def eval_mmlu(model_path: str = "Qwen/Qwen3-4B-Instruct-2507", tag: str = "base", per_subject: int = 10) -> None:
+    """Zero-shot MMLU subset (eval/mmlu_quick.py) against a vLLM server of `model_path`."""
+    _dirs()
+    _sh(f"(vllm serve {model_path} --served-model-name policy --port 1053 --dtype auto --max-model-len 8192 "
+        "--gpu-memory-utilization 0.9 > /tmp/vllm.log 2>&1 &) && "
+        "for i in $(seq 1 150); do curl -sf localhost:1053/health >/dev/null && echo READY && break; sleep 5; done; "
+        "curl -sf localhost:1053/health >/dev/null || (tail -50 /tmp/vllm.log; exit 1)")
+    _sh(f"/opt/lmeval/bin/python projects/toolrl/eval/mmlu_quick.py --model policy --per-subject {per_subject} "
+        f"--out /mnt/halo/evals/mmlu-quick-{tag}.json")
+    volume.commit()
+
+
 @app.function(image=halo_image, gpu="H100:2", volumes=VOL, secrets=SECRETS, timeout=TIMEOUT)
 def train_grpo(config: str = "projects/toolrl/configs/grpo-qwen3-4b-toolcall-smoke.yaml",
                model_path: str = "/mnt/halo/checkpoints/sft-qwen3-4b-toolcall-merged") -> None:
