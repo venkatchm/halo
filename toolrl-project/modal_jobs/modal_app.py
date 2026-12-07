@@ -253,20 +253,21 @@ def upload_model(src: str = "/mnt/halo/checkpoints/sft-v2-merged", repo: str = "
     if not api.model_info(repo).private:
         raise SystemExit(f"{repo} is not private: refusing to upload")
     api.upload_folder(folder_path=src, repo_id=repo, repo_type="model", ignore_patterns=["original_adapter_config/*"],
-                      commit_message="SFT v2 merged (private, competition WIP)")
+                      commit_message=f"{src.rsplit('/', 1)[-1]} (private, competition WIP)")
     info = api.model_info(repo, files_metadata=True)
     print("private:", info.private, [(s.rfilename, s.size) for s in info.siblings])
 
 
 @app.function(image=eval_image, gpu="H100", volumes=VOL, secrets=SECRETS, timeout=30 * 60)
-def difficulty_filter(model_path: str = "/mnt/halo/checkpoints/sft-v2-merged", n: int = 8, tag: str = "sft-v2") -> None:
+def difficulty_filter(model_path: str = "/mnt/halo/checkpoints/sft-v2-merged", n: int = 8, tag: str = "sft-v2",
+                      data: str = "/mnt/halo/data/grpo_train.jsonl") -> None:
     """Sample n completions per GRPO train prompt (temp 1.0) and score them (eval/difficulty_filter.py)."""
     _dirs()
     _sh(f"(vllm serve {model_path} --served-model-name policy --port 1053 --dtype auto --max-model-len 4096 "
         "--gpu-memory-utilization 0.9 --enable-auto-tool-choice --tool-call-parser hermes > /tmp/vllm.log 2>&1 &) && "
         "for i in $(seq 1 150); do curl -sf localhost:1053/health >/dev/null && echo READY && break; sleep 5; done; "
         "curl -sf localhost:1053/health >/dev/null || (tail -50 /tmp/vllm.log; exit 1)")
-    _sh(f"python3 projects/toolrl/eval/difficulty_filter.py --data /mnt/halo/data/grpo_train.jsonl --n {n} "
+    _sh(f"python3 projects/toolrl/eval/difficulty_filter.py --data {data} --n {n} "
         f"--out /mnt/halo/data/grpo_difficulty-{tag}.jsonl")
     volume.commit()
 
@@ -276,6 +277,30 @@ def merge_adapter(adapter_dir: str, output_dir: str) -> None:
     """Merge a LoRA adapter already on the volume (e.g. a GRPO checkpoint copied from the HF bucket) into its base."""
     _sh(f"halo run merge-peft-adapters --adapter_dir {adapter_dir} --output_dir {output_dir}")
     volume.commit()
+
+
+@app.function(image=halo_image, timeout=15 * 60, cpu=4, memory=16384)
+def validate_grpo_config(config: str = "projects/toolrl/configs/grpo-qwen3-4b-toolcall-hfjobs-hard2.yaml") -> None:
+    """CPU-only: register the tool_call term and parse a GRPO YAML exactly as the online script does (no model load)."""
+    code = f"""
+import sys, yaml
+sys.path.insert(0, 'projects/toolrl')
+from toolrl.halo_adapter import register; register()
+from trl import GRPOConfig
+from halo.configs.grpo_online import OnlineGRPOScriptArguments
+from halo.configs.parallelism_arguments import ParallelismArguments
+from halo.configs.script_arguments import ModelArguments
+from halo.configs.parser import HaloArgumentParser
+vals = yaml.safe_load(open('{config}'))
+vals['output_dir'] = '/tmp/out'; vals['report_to'] = 'none'; vals['use_cpu'] = True
+args, g, m, d = HaloArgumentParser((OnlineGRPOScriptArguments, GRPOConfig, ModelArguments, ParallelismArguments)).parse_dict(vals)
+print('terms:', [(t.name, getattr(t, 'mode', None), t.weight) for t in args.reward_terms] if hasattr(args, 'reward_terms') else args.rewards)
+print('beta', g.beta, 'loss', g.loss_type, 'eps_high', g.epsilon_high, 'mask_trunc', g.mask_truncated_completions,
+      'drop_degenerate', getattr(args, 'drop_degenerate_groups', 'n/a'), 'IS', g.vllm_importance_sampling_correction)
+print('VALID')
+"""
+    Path("/tmp/v.py").write_text(code)
+    _sh("python /tmp/v.py 2>&1 | tail -30")
 
 
 @app.function(image=halo_image, gpu="H100:2", volumes=VOL, secrets=SECRETS, timeout=TIMEOUT)

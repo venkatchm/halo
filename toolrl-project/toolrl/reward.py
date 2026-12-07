@@ -229,6 +229,40 @@ def tool_call_exact_reward(prompts: Sequence[Any] | None = None, completions: Se
     return out
 
 
+def _decision_error(kind: str):
+    """Penalty indicator in [0, 1] (use with a NEGATIVE term weight).
+    false_call: gold is no-call but the completion called a tool. false_abstain: gold has calls but none were made.
+    Format errors are not counted here (they already score 0 on the main term)."""
+    def fn(prompts: Sequence[Any] | None = None, completions: Sequence[Any] = (), answer: Sequence[Any] = (),
+           **kwargs: Any) -> list[float | None]:
+        out: list[float | None] = []
+        for completion, gold in zip(completions, answer, strict=True):
+            if not gold:
+                out.append(None)
+                continue
+            try:
+                g = json.loads(gold) if isinstance(gold, str) else gold
+                parsed = parse_tool_calls(completion_text(completion))
+            except (json.JSONDecodeError, KeyError, TypeError):
+                out.append(None)
+                continue
+            if not parsed.format_ok:
+                out.append(0.0)
+                continue
+            gold_calls = bool(g.get("calls"))
+            if kind == "false_call":
+                out.append(1.0 if (not gold_calls and parsed.calls) else 0.0)
+            else:
+                out.append(1.0 if (gold_calls and not parsed.calls) else 0.0)
+        return out
+    fn.__name__ = f"tool_call_{kind}_reward"
+    return fn
+
+
+tool_call_false_call_reward = _decision_error("false_call")
+tool_call_false_abstain_reward = _decision_error("false_abstain")
+
+
 def exact_gold(calls: list[dict], defaults: dict | None = None) -> str:
     """Training-row gold: every observed argument value becomes a one-element acceptable list."""
     return json.dumps({

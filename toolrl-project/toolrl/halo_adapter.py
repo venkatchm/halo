@@ -18,16 +18,18 @@ from typing import ClassVar
 from halo.rewards.graders import verifiable as _verifiable
 from halo.rewards.terms import RewardTerm
 
-from toolrl.reward import tool_call_exact_reward, tool_call_reward
+from toolrl.reward import (tool_call_exact_reward, tool_call_false_abstain_reward, tool_call_false_call_reward,
+                           tool_call_reward)
 
-_MODES = ("partial", "exact")
+_MODES = ("partial", "exact", "false_call", "false_abstain")
 
 
 @dataclass(frozen=True, kw_only=True)
 class ToolCallTerm(RewardTerm):
     """Score of the completion's <tool_call> blocks against the row's gold calls (``answer`` column).
 
-    mode: partial -> name/argument partial credit, 1.0 only on an exact match; exact -> 1/0 (BFCL AST style).
+    mode: partial -> name/argument partial credit, 1.0 only on an exact match; exact -> 1/0 (BFCL AST style);
+    false_call / false_abstain -> 1 when the call-vs-abstain decision is wrong (give these a NEGATIVE weight).
     """
 
     source: ClassVar[str] = "tool_call"
@@ -46,7 +48,8 @@ class ToolCallTerm(RewardTerm):
 
 
 def _grader(term: ToolCallTerm):
-    return tool_call_reward if term.mode == "partial" else tool_call_exact_reward
+    return {"partial": tool_call_reward, "exact": tool_call_exact_reward, "false_call": tool_call_false_call_reward,
+            "false_abstain": tool_call_false_abstain_reward}[term.mode]
 
 
 def register() -> None:

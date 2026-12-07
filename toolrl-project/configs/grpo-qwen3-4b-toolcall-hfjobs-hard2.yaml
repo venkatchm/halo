@@ -1,0 +1,65 @@
+# HF Jobs GRPO round 2 (irrelevance fix), 7 Dec 2026: 100 steps from grpo-hard-v1 ck100 on grpo_hard2.
+# Launch: python hf_jobs/launch_grpo.py --config configs/grpo-qwen3-4b-toolcall-hfjobs-hard2.yaml --run grpo-hard2 --model venkatchm/qwen3-4b-toolcall-grpo-ck100 --timeout 180m
+# Not supported in Halo 1.3.0 online GRPO: DAPO dynamic *re*sampling (only drop_degenerate_groups masking).
+model_name_or_path: venkatchm/qwen3-4b-toolcall-grpo-ck100   # PRIVATE: grpo-hard-v1 ck100 merged; fresh LoRA on top, KL ref = ck100
+attn_implementation: sdpa                  # RTX PRO 6000: FA4 does not run there (human-docs/huggingface-jobs.md)
+dataset: venkatchm/halo-toolrl-data:grpo_hard2   # PRIVATE irrelevance-heavy pool rolled out with ck100
+prompt_field: prompt
+answer_field: answer
+tools_field: tools
+rewards:
+  - source: tool_call            # partial credit, 1.0 on exact (as round 1)
+    weight: 1.0
+  - source: tool_call
+    name: tool_call_exact        # logged only
+    mode: exact
+    weight: 0.0
+  - source: tool_call
+    name: false_call             # called a tool when gold is no-call -> total -0.5 (was 0)
+    mode: false_call
+    weight: -0.5
+  - source: tool_call
+    name: false_abstain          # no call when gold expects one -> total -0.5 (was 0), keeps it balanced
+    mode: false_abstain
+    weight: -0.5
+beta: 0.03                                 # small KL anchor to ck100 (PEFT: ref = adapter disabled)
+num_iterations: 1
+epsilon: 0.2
+scale_rewards: group
+num_generations: 8
+temperature: 1.0
+loss_type: dapo                            # token-sum normaliser (Halo docs' recommendation)
+epsilon_high: 0.28                         # clip-higher; inert at num_iterations 1 / on-policy steps (Halo docs)
+drop_degenerate_groups: true               # mask zero-variance groups out of the loss (Halo AdvantageShapingArguments)
+mask_truncated_completions: true
+per_device_train_batch_size: 16
+gradient_accumulation_steps: 8             # 128 completions = 16 prompts per optimizer step (as the real run)
+max_steps: 100
+learning_rate: 1.5e-05
+lr_scheduler_type: cosine
+warmup_steps: 5
+gradient_checkpointing_kwargs:
+  use_reentrant: false
+seed: 42
+max_prompt_length: 1536
+max_completion_length: 512
+use_vllm: true
+vllm_mode: server
+vllm_server_host: 127.0.0.1                # overridden: ${HF_NETWORK_GROUP_PREFIX}vllm
+vllm_server_port: 8000
+output_dir: /outputs/grpo-hard2
+save_strategy: steps
+save_steps: 50
+save_total_limit: 4
+save_only_model: true
+eval_strategy: steps
+eval_steps: 50
+logging_steps: 1
+logging_first_step: true
+report_to: none
+log_completions: false
+use_peft: true
+lora_r: 64
+lora_alpha: 128
+lora_target_modules: [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj]
+lora_task_type: CAUSAL_LM
