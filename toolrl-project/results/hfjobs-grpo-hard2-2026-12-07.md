@@ -99,3 +99,11 @@ Reading:
 **Prefer GRPO v2 checkpoint-100** (`/checkpoints/grpo-hard2-ck100-merged`) **if irrelevance is scored or reviewed**: it closes most of v1's irrelevance hole (live 73.19→79.52, non-live 87.08→89.58) while staying above the base model on both official AST summaries and without a general-ability drop. That matches the goal of this round. Do not submit v2 ck50.
 
 The v2 merged model has not been uploaded to a private Hub repo yet. Writeup, `SUBMISSION.md` and `submission.yaml` are still on hold. Licence check before any public release is still open.
+
+
+## Submission candidate decision (8 Dec 2026)
+
+The user agreed to make **GRPO v2 checkpoint-100** the submission candidate. It is uploaded to the new PRIVATE model repo
+`venkatchm/qwen3-4b-toolcall-grpo-v2-ck100` (from Modal volume `halo-runs`, `/checkpoints/grpo-hard2-ck100-merged`) with a
+private README of the round-2 metrics. v2 ck50 stays rejected (over-abstained). v1 ck100 stays the fallback in PRIVATE
+`venkatchm/qwen3-4b-toolcall-grpo-ck100`.
