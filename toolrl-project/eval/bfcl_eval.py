@@ -135,7 +135,7 @@ def main(argv=None) -> dict:
     ap.add_argument("--selftest", action="store_true")
     ap.add_argument("--jsonl", default=None, help="score a GRPO-format jsonl (e.g. heldout_fresh) instead of BFCL")
     ap.add_argument("--limit", type=int, default=None, help="per category (smoke)")
-    ap.add_argument("--seeds", default="0", help="comma list; judges rerun with 3 seeds")
+    ap.add_argument("--seeds", default="0", help="comma list of seeds")
     ap.add_argument("--temperature", type=float, default=0.0)
     ap.add_argument("--out", default=None)
     a = ap.parse_args(argv)

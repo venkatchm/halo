@@ -33,7 +33,7 @@ The SFT v2 model already solves most GRPO prompts (exact match about 0.72).
 GPU minutes from job start/finish: vLLM 10.5 min, trainer 5.1 min at $2.75/h each, so about $0.71 (about $1.0 if scheduling time is billed).
 The cancelled l40s job never left SCHEDULING. No HF jobs left running (`hf_jobs/jobs.py ps`).
 
-## Estimate for the real 300-step run (`configs/grpo-qwen3-4b-toolcall-hfjobs.yaml`)
+## Estimate for a 300-step run (config since removed; the real runs are the `hfjobs-hard*` configs)
 300 x about 49 s = about 4.1 h, plus about 10 min startup and 6 evals, so about 4.5 h with two rtx-pro-6000: about $25 of HF credit (timeout 5h, worst case $27.5).
 Two h200 would be about $10/h (faster per step but about 2x the price; not measured).
 

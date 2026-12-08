@@ -14,7 +14,9 @@ Two jobs in one network group (Halo's documented recipe, human-docs/huggingface-
 ```bash
 export HF_TOKEN=...   # never commit
 python hf_jobs/launch_grpo.py --config configs/grpo-qwen3-4b-toolcall-hfjobs-smoke.yaml --run grpo-smoke --timeout 25m   # 5-step smoke (done 4 Dec)
-python hf_jobs/launch_grpo.py --config configs/grpo-qwen3-4b-toolcall-hfjobs.yaml --run grpo-v2 --timeout 5h            # real run (needs approval)
+python hf_jobs/launch_grpo.py --config configs/grpo-qwen3-4b-toolcall-hfjobs-hard.yaml --run grpo-hard-v1 --timeout 210m   # GRPO round 1 (150 steps, from SFT v2)
+python hf_jobs/launch_grpo.py --config configs/grpo-qwen3-4b-toolcall-hfjobs-hard2.yaml --run grpo-hard2 \
+    --model venkatchm/qwen3-4b-toolcall-grpo-ck100 --timeout 180m                                                     # round 2 (100 steps, irrelevance pool)
 python hf_jobs/jobs.py ps            # list jobs
 python hf_jobs/jobs.py logs <id>     # fetch logs
 python hf_jobs/jobs.py cancel-all    # ALWAYS run after the trainer finishes: the vLLM server job does not stop by itself

@@ -1,4 +1,4 @@
-# HF Jobs GRPO smoke: same geometry and reward as grpo-qwen3-4b-toolcall.yaml (the real 300-step run), but 5 steps,
+# HF Jobs GRPO smoke: same geometry and reward as the real runs (grpo-qwen3-4b-toolcall-hfjobs-hard*.yaml), but tiny.
 # starting from the private SFT v2 model, data from the private dataset, no eval. Host/port/output/attention are
 # passed on the command line by hf_jobs/launch_grpo.py.
 model_name_or_path: venkatchm/qwen3-4b-toolcall-sft-v2

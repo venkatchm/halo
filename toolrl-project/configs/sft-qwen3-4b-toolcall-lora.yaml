@@ -5,7 +5,7 @@
 #   halo launch sft projects/toolrl/configs/sft-qwen3-4b-toolcall-lora.yaml -- --report_to=none
 #   whitehalo launch sft projects/toolrl/configs/sft-qwen3-4b-toolcall-lora.yaml -n 1 -- --report_to=none
 # Peak memory of the parent recipe is 25.4 GiB at batch 4 / 4k packed: one H100 80GB is plenty.
-# Participant guide (Post-training): judges also run a short general suite (instruction following,
+# The competition also runs a short general suite (instruction following,
 # knowledge, math, tool use). A large drop vs the base model can disqualify. Stay on LoRA, and if
 # general scores fall after this run, mix a small UltraChat (or similar) slice into the dataset and retry.
 

@@ -304,7 +304,7 @@ print('VALID')
 
 
 @app.function(image=halo_image, gpu="H100:2", volumes=VOL, secrets=SECRETS, timeout=TIMEOUT)
-def train_grpo(config: str = "projects/toolrl/configs/grpo-qwen3-4b-toolcall-smoke.yaml",
+def train_grpo(config: str = "toolrl-project/configs/grpo-qwen3-4b-toolcall-hfjobs-smoke.yaml",
                model_path: str = "/mnt/halo/checkpoints/sft-qwen3-4b-toolcall-merged") -> None:
     # Needs vLLM in the SAME container as the trainer (server on GPU1, trainer on GPU0). The Halo trainer image
     # does not ship vLLM (see `probe`), so this refuses up front instead of billing two idle H100s.
