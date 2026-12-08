@@ -224,9 +224,48 @@ about ±0.7 points; IFEval's standard error is about 1.5 points, MMLU's about 1.
 −0.7 to −1.9, MMLU −1.05, GSM8K up. That is within about one standard error in every cell, but IFEval strict is
 consistently on the low side across all our checkpoints, so it is a real if small cost of the data we trained on. We did not
 find a recipe that removed it.</p>
-<p><strong>Independent re-run.</strong> <code>toolrl-project/eval/rerun_eval.py</code> is a single command that scores a model on BFCL v3 AST and
-irrelevance categories plus the held-out set, with plain <code>transformers</code> in the Halo image and no token (section 7). Its numbers use our own checker, so they
-are not interchangeable with the official-package numbers above.</p>
+<p><strong>One-command re-run.</strong> <code>toolrl-project/eval/rerun_eval.py</code> scores a model on BFCL v3 AST and irrelevance categories plus the held-out
+set with plain <code>transformers</code> in the Halo trainer image and no token (section 7). We ran it on one H100 for the base model and the
+submitted model (3,736 rows, greedy, own checker):</p>
+<table>
+<thead>
+<tr>
+<th>Metric</th>
+<th>Base</th>
+<th>Submitted</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>BFCL non-live AST</td>
+<td>91.88</td>
+<td>91.25</td>
+</tr>
+<tr>
+<td>BFCL live AST</td>
+<td>66.51</td>
+<td>74.89</td>
+</tr>
+<tr>
+<td>irrelevance / live irrelevance</td>
+<td>89.58 / 81.52</td>
+<td>88.75 / 80.16</td>
+</tr>
+<tr>
+<td>held-out exact / partial</td>
+<td>69.32 / 85.35</td>
+<td>75.76 / 88.65</td>
+</tr>
+<tr>
+<td>generation time</td>
+<td>25.5 min</td>
+<td>14.5 min</td>
+</tr>
+</tbody>
+</table>
+<p>The held-out numbers agree with the official runs above. The BFCL numbers do not: this checker reports a much larger live gain
+(+8.4) and a small non-live loss (-0.6), where the official package reports +1.1 and +0.7. We do not know the full reason (different
+checker, V3 mirror files against V4 data); we headline the official package and show this table so the disagreement is visible.</p>
 <h2>5. Platforms used</h2>
 <table>
 <thead>
@@ -247,7 +286,7 @@ are not interchangeable with the official-package numbers above.</p>
 <tr>
 <td>Modal (on partner credit; SFT on one H100)</td>
 <td>Data prep, SFT v1 and v2, adapter merges, difficulty filtering, all official evals</td>
-<td>metered about $11.2 in total, billed $0 (credit)</td>
+<td>metered about $11.2 for training and official evals plus about $3 for the re-run, billed $0 (credit)</td>
 <td>One-GPU jobs with a persistent volume for checkpoints and evals</td>
 </tr>
 <tr>
@@ -264,7 +303,7 @@ are not interchangeable with the official-package numbers above.</p>
 </tr>
 </tbody>
 </table>
-<p>Total GPU spend: about $32 across both platforms (about $21 on HF Jobs, $11 on Modal).</p>
+<p>Total GPU spend: about $35 across both platforms (about $21 on HF Jobs, $14 on Modal, including about $3 for the re-run above).</p>
 <h2>6. Limitations and next steps</h2>
 <ul>
 <li><strong>Small gains, one run.</strong> BFCL numbers are single runs; only the live-AST gain is outside the noise we measured. We did not run multiple training seeds.</li>

@@ -117,20 +117,32 @@ How to read it, submitted model against base:
 consistently on the low side across all our checkpoints, so it is a real if small cost of the data we trained on. We did not
 find a recipe that removed it.
 
-**Independent re-run.** `toolrl-project/eval/rerun_eval.py` is a single command that scores a model on BFCL v3 AST and
-irrelevance categories plus the held-out set, with plain `transformers` in the Halo image and no token (section 7). Its numbers use our own checker, so they
-are not interchangeable with the official-package numbers above.
+**One-command re-run.** `toolrl-project/eval/rerun_eval.py` scores a model on BFCL v3 AST and irrelevance categories plus the held-out
+set with plain `transformers` in the Halo trainer image and no token (section 7). We ran it on one H100 for the base model and the
+submitted model (3,736 rows, greedy, own checker):
+
+| Metric | Base | Submitted |
+|---|---|---|
+| BFCL non-live AST | 91.88 | 91.25 |
+| BFCL live AST | 66.51 | 74.89 |
+| irrelevance / live irrelevance | 89.58 / 81.52 | 88.75 / 80.16 |
+| held-out exact / partial | 69.32 / 85.35 | 75.76 / 88.65 |
+| generation time | 25.5 min | 14.5 min |
+
+The held-out numbers agree with the official runs above. The BFCL numbers do not: this checker reports a much larger live gain
+(+8.4) and a small non-live loss (-0.6), where the official package reports +1.1 and +0.7. We do not know the full reason (different
+checker, V3 mirror files against V4 data); we headline the official package and show this table so the disagreement is visible.
 
 ## 5. Platforms used
 
 | Platform | What ran there | How much | Why |
 |---|---|---|---|
 | Hugging Face Jobs (RTX PRO 6000, $2.75/h) | Online GRPO: smoke run, round 1, round 2. Two jobs each (vLLM server + trainer) | smoke about $0.7–1.0; round 1 about $11.1 (4.0 job-hours); round 2 about $8.9 (3.2 job-hours) | Halo's online GRPO needs a separate vLLM server; HF Jobs network groups run both |
-| Modal (on partner credit; SFT on one H100) | Data prep, SFT v1 and v2, adapter merges, difficulty filtering, all official evals | metered about $11.2 in total, billed $0 (credit) | One-GPU jobs with a persistent volume for checkpoints and evals |
+| Modal (on partner credit; SFT on one H100) | Data prep, SFT v1 and v2, adapter merges, difficulty filtering, all official evals | metered about $11.2 for training and official evals plus about $3 for the re-run, billed $0 (credit) | One-GPU jobs with a persistent volume for checkpoints and evals |
 | Hugging Face Hub | Private during work; model, dataset and this Space public at submission | n/a | Required by the track |
 | OpenRouter, Lovable, Nebius, Baseten, Firecrawl, White Circle | not used | | |
 
-Total GPU spend: about $32 across both platforms (about $21 on HF Jobs, $11 on Modal).
+Total GPU spend: about $35 across both platforms (about $21 on HF Jobs, $14 on Modal, including about $3 for the re-run above).
 
 ## 6. Limitations and next steps
 

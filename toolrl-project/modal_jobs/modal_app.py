@@ -317,3 +317,20 @@ def train_grpo(config: str = "toolrl-project/configs/grpo-qwen3-4b-toolcall-hfjo
     _sh(f"CUDA_VISIBLE_DEVICES=0 halo launch grpo/online-toolcall {config} --nproc 1 -- "
         "--output_dir=/mnt/halo/checkpoints/grpo-qwen3-4b-toolcall --report_to=none")
     volume.commit()
+
+
+@app.function(image=halo_image, gpu="H100", volumes=VOL, secrets=SECRETS, timeout=50 * 60)
+def rerun_eval_test(model: str = "Qwen/Qwen3-4B-Instruct-2507", tag: str = "base", batch_size: int = 32,
+                    limit: int = 0) -> None:
+    """Run eval/rerun_eval.py (the submission's one-command eval) inside the Halo trainer image on one H100.
+    The held-out file is placed by hand only while the dataset is private; once public the script downloads it."""
+    import shutil
+    from huggingface_hub import hf_hub_download
+
+    out = Path(f"/mnt/halo/rerun/{tag}")
+    out.mkdir(parents=True, exist_ok=True)
+    if not (out / "heldout.jsonl").exists():
+        shutil.copyfile(hf_hub_download(DATASET_REPO, "heldout/test.jsonl", repo_type="dataset"), out / "heldout.jsonl")
+    _sh(f"python projects/toolrl/eval/rerun_eval.py --model {model} --batch-size {batch_size} --out {out}"
+        + (f" --limit {limit}" if limit else "") + f" 2>&1 | tee {out}/run.log")
+    volume.commit()

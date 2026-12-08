@@ -24,7 +24,7 @@ Headline (submission.yaml `result`): official BFCL V4 single-turn AST, mean of n
 python toolrl-project/eval/rerun_eval.py --model venkatchm/qwen3-4b-toolcall-grpo-v2-ck100 --limit 10 --seeds 0
 ```
 
-This is the smoke form of the scoring command (`finetune.eval_command` without `--limit`). It needs one GPU of any size that holds a 4B model in bf16, a public model and public datasets, no token, and installs nothing. Its minutes are not yet measured on the rerun hardware. Training used Hugging Face Jobs (RTX PRO 6000) and Modal; the commands are in `finetune.command` and the writeup.
+This is the smoke form of the scoring command (`finetune.eval_command` without `--limit`). It needs one GPU of any size that holds a 4B model in bf16, a public model and public datasets, no token, and installs nothing. Measured on a Modal H100 in the Halo trainer image: about 2 minutes with the model cached. Training used Hugging Face Jobs (RTX PRO 6000) and Modal; the commands are in `finetune.command` and the writeup.
 
 ## What it builds on
 

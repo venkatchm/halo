@@ -23,6 +23,7 @@ import json
 import statistics
 import sys
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -41,12 +42,22 @@ def fetch(url: str, dest: Path, optional: bool = False) -> None:
     if dest.exists():
         return
     dest.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        with urllib.request.urlopen(url, timeout=120) as r:
-            dest.write_bytes(r.read())
-    except Exception:
-        if not optional:
-            raise
+    last: Exception | None = None
+    for attempt in range(5):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "toolrl-rerun-eval/1.0"})
+            with urllib.request.urlopen(req, timeout=120) as r:
+                dest.write_bytes(r.read())
+            return
+        except urllib.error.HTTPError as e:
+            last = e
+            if e.code in (401, 403, 404):
+                break
+        except Exception as e:  # transient network error: retry
+            last = e
+        time.sleep(2 ** attempt)
+    if not optional:
+        raise RuntimeError(f"could not download {url}: {last}")
 
 
 def prepare(workdir: Path, categories: list[str]) -> Path:
