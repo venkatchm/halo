@@ -38,4 +38,4 @@ Small gains on a single run per side. Live irrelevance and IFEval strict are sli
 
 <!-- Filled once per participant, after reading the Competition Terms and the README of this branch. -->
 
-- Rules read and accepted by: <!-- @github-handle, YYYY-MM-DD: to be filled in by the participant -->
+- Rules read and accepted by: @venkatchm, 2026-12-09
