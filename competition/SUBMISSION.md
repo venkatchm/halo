@@ -16,7 +16,7 @@ Post-training for tool calling with Halo 1.3.0. LoRA SFT on BFCL-decontaminated 
 
 ## Result
 
-Headline (submission.yaml `result`): official BFCL V4 single-turn AST, mean of non-live and live, 82.26 for the base model and 83.14 for the submitted model. Non-live 87.90 to 88.56, live 76.61 to 77.72. One run per side on Modal H100 jobs, temperature 0, `bfcl-eval` 2026.3.23, BFCL run-to-run noise about 0.7 points, so only the live gain is clearly outside it. Held-out exact match (264 rows, in-distribution) 69.7 to 75.8 percent. Live irrelevance 81.22 to 79.52, live relevance 87.50 to 81.25 (one item of 16), IFEval prompt strict 83.18 to 81.33, instruction strict 88.61 to 87.17, MMLU subset 71.58 to 70.53, GSM8K flexible 90.8 to 92.4. All 11 measured points are in `result.points`, slowdowns included.
+Headline (submission.yaml `result`): official BFCL V4 single-turn AST, mean of non-live and live, 82.22 for the base model and 82.95 for the submitted model (mean of 3 repeated passes per side, sd 0.09 and 0.04; the first single run gave 82.26 and 83.14). Non-live 87.85 to 88.25, live 76.59 to 77.65. Modal H100 jobs, `bfcl-eval` 2026.3.23, BFCL's default near-zero temperature (so the passes show serving noise, not training-seed variance), BFCL run-to-run noise about 0.7 points, so only the live gain is clearly outside it. Held-out exact match (264 rows, in-distribution) 69.7 to 75.8 percent. Live irrelevance 80.92 to 79.26 (3-pass means; a clear drop of 1.7 points), live relevance 87.50 to 81.25 (one item of 16), IFEval prompt strict 83.18 to 81.33, instruction strict 88.61 to 87.17, MMLU subset 71.58 to 70.53, GSM8K flexible 90.8 to 92.4. All 11 measured points are in `result.points`, slowdowns included.
 
 ## How to reproduce
 
@@ -32,7 +32,7 @@ Halo 1.3.0; ToolACE; Hermes function-calling v1; xLAM-irrelevance 7.5k (derived 
 
 ## Limits
 
-Small gains on a single run per side. Live irrelevance and IFEval strict are slightly below the base model. Single-turn only (BFCL multi-turn not run). The held-out set shares sources with the training data. No multi-seed training. The `eval_command` uses our own checker, so its numbers are not interchangeable with the official-package numbers in `result`.
+Small gains (headline +0.73, 3-pass means; the other cells are single runs). Live irrelevance and IFEval strict are slightly below the base model. Single-turn only (BFCL multi-turn not run). The held-out set shares sources with the training data. No multi-seed training (the 3 BFCL passes reuse one trained model). The `eval_command` uses our own checker, so its numbers are not interchangeable with the official-package numbers in `result`.
 
 ## Acknowledgment
 

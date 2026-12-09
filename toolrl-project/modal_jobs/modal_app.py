@@ -334,3 +334,35 @@ def rerun_eval_test(model: str = "Qwen/Qwen3-4B-Instruct-2507", tag: str = "base
     _sh(f"python projects/toolrl/eval/rerun_eval.py --model {model} --batch-size {batch_size} --out {out}"
         + (f" --limit {limit}" if limit else "") + f" 2>&1 | tee {out}/run.log")
     volume.commit()
+
+
+@app.function(image=eval_image, gpu="H100", volumes=VOL, secrets=SECRETS, timeout=40 * 60)
+def bfcl_repeats(model_path: str, tag: str, repeats: int = 3, download: bool = False,
+                 bfcl_model: str = "Qwen/Qwen3-4B-Instruct-2507-FC", categories: str = BFCL_CATEGORIES) -> None:
+    """Official bfcl-eval (single_turn) repeated `repeats` times against ONE vLLM server (same flags as eval_general).
+
+      modal run modal_jobs/modal_app.py::bfcl_repeats --model-path Qwen/Qwen3-4B-Instruct-2507 --tag base
+      modal run modal_jobs/modal_app.py::bfcl_repeats --model-path venkatchm/qwen3-4b-toolcall-grpo-v2-ck100 --tag v2-ck100 --download
+    Each pass uses its own BFCL_PROJECT_ROOT (/mnt/halo/bfcl-rep/<tag>-r<i>) and prints its score CSVs.
+    """
+    _dirs()
+    local = ""
+    if download:  # bfcl --local-model-path must be a directory: pull the public Hub repo to the volume first
+        local = f"/mnt/halo/checkpoints/hub-{tag}"
+        _sh(f"python3 -c \"from huggingface_hub import snapshot_download; snapshot_download('{model_path}', local_dir='{local}')\"")
+        model_path = local
+    lp = f"--local-model-path {local}" if local else ""
+    _sh(f"(vllm serve {model_path} --served-model-name {model_path} policy --port 1053 --dtype auto --max-model-len 32768 "
+        "--gpu-memory-utilization 0.9 --enable-auto-tool-choice --tool-call-parser hermes > /tmp/vllm.log 2>&1 &) && "
+        "for i in $(seq 1 150); do curl -sf localhost:1053/health >/dev/null && echo READY && break; sleep 5; done; "
+        "curl -sf localhost:1053/health >/dev/null || (tail -50 /tmp/vllm.log; exit 1)")
+    for r in range(1, repeats + 1):
+        root = f"/mnt/halo/bfcl-rep/{tag}-r{r}"
+        env = f"BFCL_PROJECT_ROOT={root} LOCAL_SERVER_ENDPOINT=localhost LOCAL_SERVER_PORT=1053"
+        _sh(f"rm -rf {root}; mkdir -p {root} && cd {root} && timeout 1200 env {env} /opt/bfcl/bin/bfcl generate --model {bfcl_model} "
+            f"--test-category {categories} --backend vllm --skip-server-setup {lp} "
+            "--num-threads 48 --allow-overwrite 2>&1 | tail -3", check=False)
+        _sh(f"cd {root} && env {env} /opt/bfcl/bin/bfcl evaluate --model {bfcl_model} --test-category {categories} 2>&1 | tail -5; "
+            f"echo REPEAT {r}; for f in {root}/score/*/data_non_live.csv {root}/score/*/data_live.csv; do echo \"CSV $f\"; cat $f; done",
+            check=False)
+    volume.commit()

@@ -1,6 +1,6 @@
 # Small model, fewer wrong tool calls: SFT then GRPO on Qwen3-4B-Instruct-2507 with Halo
 
-*Entry in the White Circle Halo Competition, track `ft-hf`. Team lead: @venkatchm. Code: https://github.com/venkatchm/halo (branch `work`, folder `toolrl-project/`). Model: https://huggingface.co/venkatchm/qwen3-4b-toolcall-grpo-v2-ck100. Dataset: https://huggingface.co/datasets/venkatchm/halo-toolrl-data.*
+*Entry in the White Circle Halo Competition, track `ft-hf`. Team lead: @venkatchm. Code: https://github.com/venkatchm/halo/tree/work (folder `toolrl-project/`). Model: https://huggingface.co/venkatchm/qwen3-4b-toolcall-grpo-v2-ck100. Dataset: https://huggingface.co/datasets/venkatchm/halo-toolrl-data.*
 
 ## 1. What we did and why
 
@@ -10,9 +10,10 @@ the arguments wrongly, and it calls a tool when none fits. We post-trained `Qwen
 Calling Leaderboard (BFCL) code, on a held-out set we built, and on instruction-following, math and knowledge checks
 that must not regress.
 
-The result in one paragraph. On official BFCL (single-turn AST categories, one run) the final model scores
-**88.56 / 77.72** (non-live / live) against the base model's **87.90 / 76.61**, which is +0.66 and +1.11 points. The first
-gain is inside the roughly ±0.7 run-to-run noise we saw, the second is just outside it. On our 264-row held-out set it
+The result in one paragraph. On official BFCL (single-turn AST categories, mean of 3 repeated evaluation passes per model) the final model scores
+**88.25 / 77.65** (non-live / live) against the base model's **87.85 / 76.59**, which is +0.40 and +1.06 points; the headline (mean of the two) goes from **82.22 to 82.95 (+0.73)**.
+The non-live gain is inside the roughly ±0.7 run-to-run noise we saw, the live gain is just outside it. **Live irrelevance is worse than the base:
+79.26 against 80.92 (−1.66)**, and live relevance drops from 87.50 to 81.25 (one item of 16). On our 264-row held-out set it
 solves **75.8%** of the rows exactly against **69.7%** for the base model. It keeps abstaining correctly when no tool fits (held-out
 no-call rows 51/51), and the general suite moves by about one point or less in most cells. IFEval prompt-level strict is
 1.85 points lower, which is the largest drop we measured. These are modest gains; we report them as they are.
@@ -84,10 +85,11 @@ better model if you only care about AST accuracy (live 78.76).
 
 ## 4. Results
 
-Everything below is from one run of the official `bfcl-eval` package (2026.3.23, V4 data, `single_turn` group, handler
-`Qwen/Qwen3-4B-Instruct-2507-FC`, vLLM 0.32), `lm-eval` IFEval and GSM8K (5-shot, 500 problems), a zero-shot MMLU
+The first table is one run of the official `bfcl-eval` package (2026.3.23, V4 data, `single_turn` group, handler
+`Qwen/Qwen3-4B-Instruct-2507-FC`, vLLM 0.32) per checkpoint, plus `lm-eval` IFEval and GSM8K (5-shot, 500 problems), a zero-shot MMLU
 subset of 570 questions, and our held-out set at temperature 0. BFCL's run-to-run noise on the large AST splits was
-about ±0.7 points; IFEval's standard error is about 1.5 points, MMLU's about 1.9. No cell is a multi-seed mean.
+about ±0.7 points; IFEval's standard error is about 1.5 points, MMLU's about 1.9. No cell in this first table is a multi-seed mean.
+After it, a second table re-measures only the base and the submitted model on official BFCL three times (the table headed "Official BFCL, three repeats" below).
 
 | Metric | Base | SFT v2 | GRPO v1 step 100 | GRPO v2 step 50 | **GRPO v2 step 100 (submitted)** |
 |---|---|---|---|---|---|
@@ -105,10 +107,25 @@ about ±0.7 points; IFEval's standard error is about 1.5 points, MMLU's about 1.
 
 Before SFT v2 there was SFT v1: non-live 83.98, live 70.91, IFEval prompt strict 78.74 (section 3).
 
+**Official BFCL, three repeats (base vs submitted).**
+
+Same package, categories and flags as above, one vLLM server per model and three full generate-and-score passes, 9 Dec 2026 (`results/bfcl-official-3x-2026-12-09.md`, raw CSVs in `results/bfcl-official-3x/`). The submitted model was loaded from its public Hub repo. Mean ± sample standard deviation over 3 passes. BFCL decodes at about temperature 0, so the spread is serving noise only, not training-seed variance; it understates the real uncertainty.
+
+| Metric (%) | Base | Submitted | Change |
+|---|---|---|---|
+| Headline: mean of non-live and live AST | 82.22 ± 0.09 | 82.95 ± 0.04 | +0.73 |
+| BFCL non-live AST | 87.85 ± 0.14 | 88.25 ± 0.09 | +0.40 |
+| BFCL live AST | 76.59 ± 0.08 | 77.65 ± 0.00 | +1.06 |
+| BFCL irrelevance (non-live) | 89.03 ± 0.24 | 89.58 ± 0.00 | +0.55 |
+| BFCL live irrelevance | 80.92 ± 0.07 | 79.26 ± 0.06 | −1.66 |
+| BFCL live relevance (16 items) | 87.50 ± 0.00 | 81.25 ± 0.00 | −6.25 |
+
+Live irrelevance is the one tool-calling category where the submitted model is clearly below the base (−1.66, about 25 times the pass-to-pass spread); the earlier single run said 81.22 → 79.52 (−1.70). The first-run headline was 82.26 → 83.14 (+0.88).
+
 How to read it, submitted model against base:
 
-- **Tool calling:** +0.66 non-live and +1.11 live AST. The non-live gain is within noise; the live gain is small but outside it. Held-out exact match +6.1 points.
-- **Where it is worse:** live irrelevance −1.70, live relevance −6.25 (one item out of 16), IFEval prompt strict −1.85 and instruction strict −1.44 (about one standard error), MMLU −1.05 (inside the error).
+- **Tool calling:** +0.40 non-live and +1.06 live AST in the 3-pass means (single run: +0.66 and +1.11). The non-live gain is within noise; the live gain is small but outside it. Held-out exact match +6.1 points.
+- **Where it is worse:** live irrelevance −1.66 (79.26 vs 80.92 in the 3-pass means; −1.70 in the single run), live relevance −6.25 (one item out of 16), IFEval prompt strict −1.85 and instruction strict −1.44 (about one standard error), MMLU −1.05 (inside the error).
 - **GSM8K strict** rises 8 points but flexible only 1.6. The strict filter checks the answer format, so we read most of that as format, not new maths ability, and we do not claim a maths gain.
 - Per-category BFCL numbers (simple Python/Java/JS, multiple, parallel, parallel-multiple, live splits) are in `results/hfjobs-grpo-hard2-2026-12-07.md`.
 
@@ -142,13 +159,13 @@ checker, V3 mirror files against V4 data); we headline the official package and 
 | Hugging Face Hub | Private during work; model, dataset and this Space public at submission | n/a | Required by the track |
 | OpenRouter, Lovable, Nebius, Baseten, Firecrawl, White Circle | not used | | |
 
-Total GPU spend: about $35 across both platforms (about $21 on HF Jobs, $14 on Modal, including about $3 for the re-run above).
+Total GPU spend: about $36.5 across both platforms (about $21 on HF Jobs, $15.5 on Modal, including about $3 for the one-command re-run and about $1.5 for the three-pass official BFCL repeats).
 
 ## 6. Limitations and next steps
 
-- **Small gains, one run.** BFCL numbers are single runs; only the live-AST gain is outside the noise we measured. We did not run multiple training seeds.
+- **Small gains.** The headline gain is +0.73 (3-pass means); only the live-AST gain is outside the noise we measured. The three BFCL passes share one trained model and near-greedy decoding, so they measure serving noise only. We did not run multiple training seeds, and the IFEval, GSM8K, MMLU and held-out cells are single runs.
 - **Single-turn only.** BFCL multi-turn, web-search and memory categories were not run. The model was not trained on multi-turn agent traces beyond ToolACE and Glaive dialogues. Multi-turn is the obvious next step: an environment-based GRPO with real tool execution.
-- **Irrelevance is a trade-off, not a solved problem.** Live irrelevance is still 1.7 points below the base model. Our held-out no-call set is 51 xLAM-derived rows, which every model solves.
+- **Irrelevance is a trade-off, not a solved problem.** Live irrelevance is still 1.7 points below the base model (79.26 vs 80.92, 3-pass means). Our held-out no-call set is 51 xLAM-derived rows, which every model solves.
 - **Held-out is in-distribution.** It shares sources with the training data.
 - **IFEval strict** is slightly lower than the base across all checkpoints.
 - **Data provenance.** ToolACE and Hermes are synthetic by their authors' own description (Glaive's card says nothing); xLAM-irrelevance is derived from the gated xLAM-60k (section 9).

@@ -34,7 +34,7 @@ partner_tracks: ["modal"]
 title: "Qwen3-4B-Instruct-2507 tool calling: SFT then GRPO with a verifiable reward, fewer wrong and spurious calls"
 
 # What you changed, where, and why it is better. Anyone can read it once you push this file to your public fork.
-description: "LoRA SFT, then two rounds of online GRPO (Halo 1.3.0 on Hugging Face Jobs) with a BFCL-style verifiable tool-call reward on difficulty-filtered, BFCL-decontaminated public data. Round 2 adds false_call and false_abstain penalties, DAPO loss and function-masked no-call rows to repair irrelevance. On official BFCL (single run) non-live/live AST go from 87.90/76.61 to 88.56/77.72; held-out exact match from 0.697 to 0.758; the general suite (IFEval, GSM8K, MMLU) stays within about one standard error except IFEval strict, which is 1.85 points lower."
+description: "LoRA SFT, then two rounds of online GRPO (Halo 1.3.0 on Hugging Face Jobs) with a BFCL-style verifiable tool-call reward on difficulty-filtered, BFCL-decontaminated public data. Round 2 adds false_call and false_abstain penalties, DAPO loss and function-masked no-call rows to repair irrelevance. On official BFCL (mean of 3 passes) non-live/live AST go from 87.85/76.59 to 88.25/77.65 (headline 82.22 to 82.95), while live irrelevance falls from 80.92 to 79.26; held-out exact match from 0.697 to 0.758; the general suite (IFEval, GSM8K, MMLU) stays within about one standard error except IFEval strict, which is 1.85 points lower."
 
 # The commit of whitecircle/halo's competition branch that your work starts from: 40 lowercase hex
 # characters. It has to be a Halo commit, not one of your own. setup.sh fills it in. Everything between it
@@ -70,21 +70,21 @@ run:
 result:
   metric: "BFCL V4 single-turn AST accuracy (official bfcl-eval 2026.3.23): mean of non-live and live AST"        # what you measured, for example "tokens per second per GPU" or "task success"
   unit: "%"
-  baseline: 82.26    # headline number WITHOUT your change (base commit, or the base model)
-  value: 83.14       # the same WITH it
-  repeats: 1     # how many times you measured each side. At least 3.
+  baseline: 82.22    # headline number WITHOUT your change (base commit, or the base model)
+  value: 82.95       # the same WITH it
+  repeats: 3     # how many times you measured each side. At least 3.
   seed: 42
-  conditions: "Base Qwen/Qwen3-4B-Instruct-2507 vs the submitted GRPO round-2 step-100 merged model; bfcl-eval 2026.3.23, V4 single_turn group (3,641 prompts), handler Qwen/Qwen3-4B-Instruct-2507-FC, vLLM 0.32.0, temperature 0, one run per side (BFCL run-to-run noise about 0.7 points); IFEval and GSM8K 5-shot (500) via lm-eval; MMLU zero-shot subset of 570; held-out 264 rows, temperature 0. seed is the training seed. Measured on Modal H100 jobs, not on the rerun hardware."        # anything else that fixes the measurement: batch size, context length, sampling settings
+  conditions: "Base Qwen/Qwen3-4B-Instruct-2507 vs the submitted GRPO round-2 step-100 merged model; bfcl-eval 2026.3.23, V4 single_turn group (3,641 prompts), handler Qwen/Qwen3-4B-Instruct-2507-FC, vLLM 0.32.0, three full generate-and-score passes per side against one vLLM server (BFCL default temperature, about 0, so the passes differ only by serving noise: headline sd 0.09 base and 0.04 submitted; BFCL run-to-run noise about 0.7 points); the first single run gave 82.26 and 83.14; the BFCL points below are means of the 3 passes, every other point is a single run; see toolrl-project/results/bfcl-official-3x-2026-12-09.md; IFEval and GSM8K 5-shot (500) via lm-eval; MMLU zero-shot subset of 570; held-out 264 rows, temperature 0. seed is the training seed. Measured on Modal H100 jobs, not on the rerun hardware."        # anything else that fixes the measurement: batch size, context length, sampling settings
   # Every point you measured, slowdowns included, and every point your category requires. A submission that
   # leaves one out isn't judged. For SFT step time the required points are sequence lengths 1k, 2k, 4k, 8k,
   # 16k and 32k, each at batch size 1 and at the largest batch that fits. Long-context work also needs 64k
   # and 128k.
   points:
-    - {label: "BFCL non-live AST", baseline: 87.90, value: 88.56}
-    - {label: "BFCL live AST", baseline: 76.61, value: 77.72}
-    - {label: "BFCL irrelevance", baseline: 89.58, value: 89.58}
-    - {label: "BFCL live irrelevance", baseline: 81.22, value: 79.52}
-    - {label: "BFCL live relevance (16 items)", baseline: 87.50, value: 81.25}
+    - {label: "BFCL non-live AST (mean of 3)", baseline: 87.85, value: 88.25}
+    - {label: "BFCL live AST (mean of 3)", baseline: 76.59, value: 77.65}
+    - {label: "BFCL irrelevance (mean of 3)", baseline: 89.03, value: 89.58}
+    - {label: "BFCL live irrelevance (mean of 3, lower than base)", baseline: 80.92, value: 79.26}
+    - {label: "BFCL live relevance (16 items, mean of 3, lower than base)", baseline: 87.50, value: 81.25}
     - {label: "IFEval prompt strict", baseline: 83.18, value: 81.33}
     - {label: "IFEval instruction strict", baseline: 88.61, value: 87.17}
     - {label: "GSM8K flexible (500)", baseline: 90.8, value: 92.4}
@@ -177,8 +177,8 @@ writeup: "https://huggingface.co/spaces/venkatchm/halo-toolrl-writeup"         #
                     # a "Platforms used" section.
 artifacts: ["toolrl-project/results/"]       # paths with logs, traces or profiles
 agents: [{name: "Grok Bot (AI assistant)", model: "not disclosed"}]          # coding agents used: - {name: "Claude Code", model: "..."}
-notes: "Training ran on Hugging Face Jobs (RTX PRO 6000) and Modal; the eval_command runs with plain transformers in the Halo training image (no vLLM, no token) and its numbers use our own checker, so they differ from the official-package numbers in result. The reward is registered on Halo online GRPO by toolrl-project/scripts/online_toolcall.py (copy at scripts/training/grpo/online_toolcall.py). The one-command eval was run on a Modal H100 inside the Halo trainer image: the smoke command takes about 2 minutes with the model cached, the full eval 14.5 minutes for the submitted model and 25.5 for the base (generation time). Total GPU spend about $35 (HF Jobs about $21, Modal about $14)."           # free form: anything else the judges should know
-limitations: "Small gains on one run per side: only the live-AST gain (+1.11) is outside the measured BFCL noise of about 0.7. Live irrelevance is 1.7 points below the base model and IFEval prompt-strict 1.85 below. Single-turn only: BFCL multi-turn, web and memory not run. Held-out set is in-distribution. No multi-seed training. GSM8K strict gain is mostly answer format."     # free form: where it does not help, what it costs, what you did not test
+notes: "Training ran on Hugging Face Jobs (RTX PRO 6000) and Modal; the eval_command runs with plain transformers in the Halo training image (no vLLM, no token) and its numbers use our own checker, so they differ from the official-package numbers in result. The reward is registered on Halo online GRPO by toolrl-project/scripts/online_toolcall.py (copy at scripts/training/grpo/online_toolcall.py). The one-command eval was run on a Modal H100 inside the Halo trainer image: the smoke command takes about 2 minutes with the model cached, the full eval 14.5 minutes for the submitted model and 25.5 for the base (generation time). Total GPU spend about $36.5 (HF Jobs about $21, Modal about $15.5, which includes about $1.5 for the 3-pass official BFCL repeats)."           # free form: anything else the judges should know
+limitations: "Small gains: headline +0.73 (3-pass means); only the live-AST gain (+1.06) is outside the measured BFCL noise of about 0.7, and the 3 passes share one trained model, so they show serving noise only. Live irrelevance is 1.66 points below the base model (79.26 vs 80.92) and IFEval prompt-strict 1.85 below. Single-turn only: BFCL multi-turn, web and memory not run. Held-out set is in-distribution. No multi-seed training. GSM8K strict gain is mostly answer format."     # free form: where it does not help, what it costs, what you did not test
 # Name the exact model you worked on as `model` under `extra`, by its Hub ID: submissions are compared on the same
 # model and GPU type. If you measured with a reference row, also name it as `reference_row`.
 # Every value under `extra` is a quoted string.
